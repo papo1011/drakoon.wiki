@@ -2,19 +2,6 @@
 
 This document explains how the compiler is structured, the rationale behind key design choices, and how to extend the codebase safely. It is written for first-time contributors.
 
-Contents
-- Overview and pipeline
-- AST, Types, and Values
-- Code generation design
-- Functions and parameters
-- Arrays and indexing
-- Printing
-- Errors and diagnostics
-- Control flow
-- Extending the language
-- Gotchas and conventions
-- End-to-end example
-
 ---
 
 ## Overview and pipeline
