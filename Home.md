@@ -242,48 +242,33 @@ pub struct CodeGen {
   - Tracks the declared types of parameters in the current function.
   - Critical to supporting FixedArray parameters “by reference”: distinguishes parameters that are T* (for FixedArray[T]) from local [N x T].
 
-## Arrays and indexing
+## Example
 
-Declaration:
-- let a: FixedArray[Int] = [1, 2, 3]
-- The parser computes N from the initializer count and produces Type::FixedArray(Int, Some(N)).
-- CodeGen allocates [N x T] on the stack and stores each initializer using GEP:
-  - GEP pattern: getelementptr [N x T], [N x T]* %a, i32 0, i32 i
+```moonbit
+fn main {
+  let arr : FixedArray[Int] = [1,2,3]
+  println(arr[0])
+}
+```
 
-Indexing:
-- Local arrays ([N x T]):
-  - Indexing arr[i] emits GEP [N x T]*, 0, i to obtain T*, then load.
-- Function parameters (FixedArray[T] “by reference”):
-  - Parameters are T* in IR.
-  - Indexing ar[i] emits GEP T, T* %ar, i32 i, then load.
+```ll
+@.str.0 = private constant [4 x i8] c"%d\0A\00"
+declare i32 @printf(i8*, ...)
 
-Why two GEP forms?
-- LLVM expects different index lists for arrays vs pointers-to-element:
-  - Array needs (0, i).
-  - Pointer-to-element needs (i).
+  define i32 @main() {
+  entry:
+  %arr = alloca [3 x i32], align 4
+  %t0 = getelementptr inbounds [3 x i32], [3 x i32]* %arr, i32 0, i32 0
+  store i32 1, i32* %t0, align 4
+  %t1 = getelementptr inbounds [3 x i32], [3 x i32]* %arr, i32 0, i32 1
+  store i32 2, i32* %t1, align 4
+  %t2 = getelementptr inbounds [3 x i32], [3 x i32]* %arr, i32 0, i32 2
+  store i32 3, i32* %t2, align 4
+  %t3 = getelementptr inbounds [3 x i32], [3 x i32]* %arr, i32 0, i32 0
+  %t4 = load i32, i32* %t3, align 4
+  %t5 = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([4 x i8], [4 x i8]* @.str.0, i32 0, i32 0), i32 %t4)
+  ret i32 0
+  }
+```
 
-Bounds:
-- We optionally check constant indices against the declared length and report a diagnostic.
-- Dynamic indices are allowed; out-of-bounds remains a runtime UB concern in raw LLVM.
-
-Why pass arrays by reference as T* and not [N x T]*?
-- Keeps function parameters length-agnostic and simplifies calls (no need to carry N in the type).
-- Aligns with C-style “array decays to pointer” behavior, familiar to many developers.
-
-- let a: FixedArray[Int] = [10, 20, 30]
-- println(a[1])
-
-IR outline:
-- %a = alloca [3 x i32], align 4
-- store initializers via:
-  - %t0 = getelementptr inbounds [3 x i32], [3 x i32]* %a, i32 0, i32 0
-  - store i32 10, i32* %t0
-  - …
-- %t3 = getelementptr inbounds [3 x i32], [3 x i32]* %a, i32 0, i32 1
-- %t4 = load i32, i32* %t3, align 4
-- call @printf("%d\n", %t4)
-
-Why this layout?
-- Matches LLVM’s addressing rules for arrays.
-- Keeps the mental model simple: arrays live on the stack; parameters are references (T*).
 
