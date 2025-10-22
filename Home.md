@@ -1,26 +1,53 @@
 # Drakoon Compiler Wiki
 
-This document explains how the compiler is structured, the rationale behind key design choices, and how to extend the codebase safely. It is written for first-time contributors.
-
----
+Drakoon is a toy compiler from Moonbit to LLVM. This wiki explains some design choices and introduces how Drakoon works to interested contributors.
 
 ## Overview and pipeline
 
 The compiler takes a source file and produces LLVM IR:
 
-1) Lexing: tokenizes the source (Lexer).
-2) Parsing: builds the AST using LALRPOP (grammar.lalrpop).
-3) Code generation: walks the AST and emits LLVM IR text (CodeGen).
-4) Printing/exit: IR is printed to stdout; if there are semantic errors, the process exits with non-zero code.
+1) Lexing, tokenizes the source ([Logos library](https://docs.rs/logos/latest/logos/))
+2) Parsing, builds the AST using LALRPOP ([LARLPOP library](https://lalrpop.github.io/lalrpop/))
+3) Code generation, walks the AST and emits LLVM IR text (codegen.rs)
 
-Why LLVM text IR?
-- Easy to inspect during development.
-- Works well with small compilers.
-- Keeps runtime/libraries out of scope.
+## Logos Lexer
 
----
+```rust
+// ... other code 
 
-## AST, Types, and Values
+#[derive(Logos, Clone, Debug, PartialEq)]
+#[logos(skip r"[ \t\n\f]+", skip r"//[^\n]*",skip r"///[^\n]*", skip r"///\|[^\n]*", error = LexicalError)]
+pub enum Token {
+    #[token("fn")]
+    Fn,
+
+    // ... other code
+
+    #[regex(r"[A-Za-z_][A-Za-z0-9_]*", |lex| lex.slice().to_string())]
+    Id(String),
+    #[regex(r"[1-9][0-9]*|0", |lex| lex.slice().parse())]
+    Int(i32),
+    #[regex(r"[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?", |lex| lex.slice().parse())]
+    Double(f64),
+    #[regex(r#""([^"\\]|\\.)*""#, |lex| lex.slice()[1..lex.slice().len() - 1].to_string())]
+    #[regex(r#"'([^'\\]|\\.)*'"#, |lex| lex.slice()[1..lex.slice().len() - 1].to_string())]
+    String(String),
+}
+
+impl fmt::Display for Token {
+  fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    write!(f, "{:?}", self)
+  }
+}
+```
+
+A few things to note about how Logos works. When several sequences of tokens can match the same input, Logos uses precise rules to make a choice. Rule of thumb is:
+- Longer beats shorter
+- Specific beats generic
+
+The Display trait is required because the token is included in the error message that LALRPOP generates if it fails at parsing.
+
+## LALRPOP GRAMMAR
 
 - AST nodes live under src/ast. The most relevant:
   - Expr: literals, variables, binary ops, calls, and array indexing.
