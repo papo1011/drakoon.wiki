@@ -1,6 +1,6 @@
 # Drakoon Compiler Wiki
 
-Drakoon is a toy compiler from Moonbit to LLVM. This wiki explains some design choices and introduces how Drakoon works to interested contributors.
+Drakoon is a toy compiler from Moonbit to LLVM. This wiki explains some design choices and introduces how Drakoon works to interested contributors :)
 
 ## Overview and pipeline
 
