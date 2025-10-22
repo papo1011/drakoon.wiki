@@ -10,6 +10,17 @@ The compiler takes a source file and produces LLVM IR:
 2) Parsing, builds the AST using LALRPOP ([LARLPOP library](https://lalrpop.github.io/lalrpop/))
 3) Code generation, walks the AST and emits LLVM IR text (codegen.rs)
 
+```rust
+let lexer = Lexer::new(&source);
+let parser = ScriptParser::new();
+let ast = parser.parse(lexer).unwrap();
+
+let mut codegen = CodeGen::new();
+for stmt in &ast {
+   codegen.append_stmt(stmt);
+}
+```
+
 ## Logos Lexer
 
 ```rust
@@ -178,11 +189,36 @@ Cool thigs about LALRPOP grammar:
 - Macros let you reuse grammar parts
 - Repeated and optional constructs like `Expr*` and `Expr?` 
 
-## Code generation design
+## Code generation
 
 The core of codegen is CodeGen (src/codegen.rs). It emits text IR and accumulates errors.
 
-Fields and rationale:
+```rust
+#[derive(Default)]
+struct Scope {
+    vars: HashMap<String, ValueObj>,
+}
+
+#[derive(Default, Clone)]
+pub struct FnInfo {
+    params: Vec<(String, Type)>,
+    ret_type: Type,
+}
+
+pub struct CodeGen {
+    pub output: String,
+    pub errors: String,
+    pub sem_errors: u32,
+    pub functions: HashMap<String, FnInfo>,
+    scopes: Vec<Scope>,
+    tmp_count: u32,
+    printf_declared: bool,
+    string_literals: HashMap<String, (String, usize)>,
+    ret_type: Option<Type>,
+    label_count: u32,
+    param_types: HashMap<String, Type>,
+}
+```
 
 - output: String
   - The buffer for the LLVM IR being generated.
