@@ -41,38 +41,142 @@ impl fmt::Display for Token {
 }
 ```
 
-A few things to note about how Logos works. When several sequences of tokens can match the same input, Logos uses precise rules to make a choice. Rule of thumb is:
-- Longer beats shorter
-- Specific beats generic
+When multiple token patterns in Logos could match the same input, the lexer follows specific selection rules. Generally:
+- The longer match takes precedence over the shorter one
+- The more specific pattern is preferred over the more generic one (exact match win over regex match)
 
-The Display trait is required because the token is included in the error message that LALRPOP generates if it fails at parsing.
+Implementing the Display trait is necessary because LALRPOP uses the token’s textual representation when generating error messages during parsing.
 
 ## LALRPOP GRAMMAR
 
-- AST nodes live under src/ast. The most relevant:
+```rust
+use crate::tokens::{Token, LexicalError};
+use crate::ast;
+use crate::types::Type;
+
+grammar;
+
+pub Script: Vec<ast::Stmt> = {
+  <gstmts:GlobalStmt*> => gstmts
+}
+
+pub GlobalStmt: ast::Stmt = {
+  StmtMainDef,
+  StmtGlobalVarDef,
+  StmtFnDef,
+}
+
+pub Stmt: ast::Stmt = {
+  StmtVarDef,
+  StmtVarAssign,
+  StmtFixedArrayDef,
+  StmtPrint,
+  StmtFnCall,
+  StmtReturn,
+  StmtIf,
+  StmtWhile,
+  StmtFor,
+}
+
+pub StmtMainDef: ast::Stmt = {
+  "fn" "main" "{" <body:Stmt*> "}" => {
+    ast::Stmt::MainDef {
+        body,
+    }
+  },
+}
+
+StmtIf: ast::Stmt = {
+    "if" <cond:Expr> "{" <then_body:Stmt*> "}" => ast::Stmt::If {
+        cond,
+        then_body,
+        else_body: None,
+    },
+    "if" <cond:Expr> "{" <then_body:Stmt*> "}" "else" "{" <else_body:Stmt*> "}" => ast::Stmt::If {
+        cond,
+        then_body,
+        else_body: Some(else_body),
+    },
+};
+
+pub StmtWhile: ast::Stmt = {
+  "while" <cond:Expr> "{" <body:Stmt*> "}" => ast::Stmt::While { cond, body },
+}
+
+pub StmtVarDefFor: ast::Stmt = {
+  <name:"id"> "=" <value:Expr>  => {
+    ast::Stmt::VarDef { name, annot: None, value, mutable: true }
+  },
+}
+
+pub StmtFor: ast::Stmt = {
+  "for" <init:StmtVarDefFor?> ";" <cond:Expr?> ";" <step:StmtVarAssign?> "{" <body:Stmt*> "}" => {
+    ast::Stmt::For { init: init.map(Box::new), cond, step: step.map(Box::new), body }
+  },
+}
+
+pub StmtReturn: ast::Stmt = {
+  "return" <value:Expr> => ast::Stmt::Return { value: Some(value) }
+}
+
+pub StmtFnDef: ast::Stmt = {
+  "fn" <name:"id"> "(" <params:ParamList?> ")" "->" <ret:BasicType> "{" <body:Stmt*> "}" => {
+    ast::Stmt::FnDef {
+        name,
+        params: params.unwrap_or_default(),
+        ret_type: ret,
+        body,
+    }
+  },
+}
+
+pub StmtFnCall: ast::Stmt = {
+  <name:"id"> "(" <args:ExprList?> ")" => {
+    ast::Stmt::FnCall { name, args: args.unwrap_or_default() }
+  },
+}
+
+pub ExprValue: ast::Expr = {
+  <e:Expr> => *e,
+}
+
+pub ExprList: Vec<ast::Expr> = {
+  <first:ExprValue> <rest:("," <ExprValue>)*> => {
+    let mut v = vec![first];
+    v.extend(rest);
+    v
+  }
+}
+
+pub ParamList: Vec<(String, Type)> = {
+  <first:Param> <rest:("," <Param>)*> => {
+    let mut v = vec![first];
+    v.extend(rest);
+    v
+  }
+}
+
+pub Param: (String, Type) = {
+  <name:"id"> ":" <ty:ParamType> => (name, ty)
+}
+
+pub ParamType: Type = {
+  BasicType,
+  "FixedArray" "[" <elem:BasicType>"]" => {
+    Type::FixedArray(Box::new(elem), None)
+  },
+}
+
+// other code ...
+```
+
+AST nodes struct live under src/ast. The most relevant:
   - Expr: literals, variables, binary ops, calls, and array indexing.
   - Stmt: variable/array defs, assignments, function defs/calls, control flow, printing.
 
-- Types (src/types.rs):
-  - Primitive: Int, Double, Bool, Unit, Unknown.
-  - FixedArray(Box<Type>, Option<usize>):
-    - Some(n): a fixed-size array with known length at compile time.
-    - None: an “unsized” array type used only for function parameters to indicate “array by reference of element type”.
-
-Why Option<usize> for FixedArray?
-- Arrays declared locally must have a known size (Some(n)) to allocate [N x T] on the stack.
-- Function parameters use None to mean “this parameter accepts any length, passed by reference,” i.e., as T* in the IR.
-
-- Value:
-  - repr: textual LLVM operand ("%t3", "%x", "1").
-  - ty: the Drakoon type of the value or the pointee (for addresses).
-  - is_addr: whether repr is an address (pointer) or an SSA value (non-pointer).
-  
-Why a separate is_addr flag?
-- Keeps pointer-ness orthogonal to the surface language types.
-- Simplifies emitting loads/stores and call argument types (we add “*” only when needed).
-
----
+Cool thigs about LALRPOP grammar:
+- Macros let you reuse grammar parts
+- Repeated and optional constructs like `Expr*` and `Expr?` 
 
 ## Code generation design
 
