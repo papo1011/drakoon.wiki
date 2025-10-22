@@ -220,81 +220,27 @@ pub struct CodeGen {
 }
 ```
 
-- output: String
-  - The buffer for the LLVM IR being generated.
-  - Chosen as a single String to make emission simple and predictable.
+- output, is the buffer for the LLVM IR being generated, chosen as a single String to make emission simple and predictable.
 
-- errors: String, sem_errors: u32
-  - Accumulates human-readable diagnostics and counts them.
-  - Defers exiting until the end so multiple issues can be reported at once.
+- errors, accumulates human readable diagnostics and counts them, and avoid exiting until the end so multiple issues can be reported at once.
 
-- functions: HashMap<String, FnInfo>
-  - Records declared functions, their parameter types, and return type.
-  - Enables validation at call sites and during codegen of function bodies.
+- functions: records declared functions, their parameter types, and return type, to enable validation at fn call.
 
-- scopes: Vec<Scope>
-  - A stack of symbol tables (variables in scope).
-  - Inner scopes shadow outer ones; lookup walks from innermost to outermost.
+- scopes, a stack of symbol tables, inner scopes shadow outer ones, obviously lookup walks from innermost to outermost.
 
-- tmp_count: u32
-  - Generates unique SSA names (%t0, %t1, …).
-  - Guarantees there are no IR naming collisions.
+- tmp_count, generates *unique* SSA names (%t0, %t1, …).
 
-- printf_declared: bool
-  - Ensures we declare printf only once at the top of the IR.
+- printf_declared, ensures we declare printf only once at the top of the IR.
 
-- string_literals: HashMap<String, (String, usize)>
-  - Interns string literals as private global constants, reusing labels and keeping lengths consistent.
-  - Avoids duplicated globals for identical strings.
+- string_literals, to avoid globals for identical strings.
 
-- ret_type: Option<Type>
-  - Tracks the type of the last explicit return in a function body.
-  - Used to validate that the declared return type matches the implementation.
+- ret_type, used to validate that the declared return type matches the implementation.
 
-- label_count: u32
-  - Generates unique labels for control flow (if/while/for).
+- label_count, enerates unique labels for control flow.
 
-- param_types: HashMap<String, Type>
+- param_type:
   - Tracks the declared types of parameters in the current function.
   - Critical to supporting FixedArray parameters “by reference”: distinguishes parameters that are T* (for FixedArray[T]) from local [N x T].
-
-Why track parameter types separately?
-- Variable lookups only know “address + pointee type.”
-- We need to know whether a name was declared as a FixedArray[T] parameter (unsized) to emit correct GEP on T* vs [N x T]*.
-
-Key helper methods:
-- append, append_label, newline: keep IR formatting simple and consistent.
-- new_tmp, next_label_id: ensure unique symbols.
-- lookup_lvalue, rvalue: enforce lvalue/rvalue discipline and prevent misusing arrays as scalars.
-
----
-
-## Functions and parameters
-
-Function definition:
-- Signature is built from the parsed parameters and return type.
-- Parameters are placed in the current scope:
-  - Primitive parameters are SSA values.
-  - FixedArray[T] parameters (unsized) are T* (pointers to first element).
-  - Arrays with known length are rejected as parameters at parse/codegen time.
-
-Calls:
-- Arguments are matched against FnInfo.
-- For FixedArray[T] parameters:
-  - Passing a local array [N x T]: emit a GEP 0,0 to get T* (pointer to first element).
-  - Passing another FixedArray[T] parameter: already T*, pass through.
-- Types are validated via types_compatible.
-
-Return:
-- If the body returns, ret_type is recorded and compared against the declared return type.
-- If it does not return explicitly and the declared return type is not Unit, a diagnostic is emitted.
-- A default return is emitted (e.g., ret i32 0) to keep IR well-formed for simple examples.
-
-Why Unit as i8 0?
-- A tiny placeholder type that makes “no real return value” uniform in IR emission.
-- Keeps control flow simple for minimal examples and teaching purposes.
-
----
 
 ## Arrays and indexing
 
@@ -324,71 +270,6 @@ Why pass arrays by reference as T* and not [N x T]*?
 - Keeps function parameters length-agnostic and simplifies calls (no need to carry N in the type).
 - Aligns with C-style “array decays to pointer” behavior, familiar to many developers.
 
----
-
-## Printing
-
-- printf is declared once.
-- Integers and doubles use %d/%f.
-- Bools print “true”/“false” by selecting the correct global string pointer.
-- String literals are interned as private globals and referenced via GEP.
-
-Why interning strings?
-- Avoids duplicated global constants.
-- Keeps label names stable and makes IR smaller and clearer.
-
----
-
-## Errors and diagnostics
-
-- error(msg): records “SEMANTIC ERROR: …” and increments the counter.
-- The compiler proceeds to produce as much IR as it can (to show more errors in one run).
-- main.rs exits non-zero if any semantic errors were recorded, and prints the diagnostics.
-
-Why accumulate instead of fail-fast?
-- Better developer experience: one iteration surfaces multiple issues.
-
----
-
-## Control flow
-
-- If/else: emits conditional branches to then/else labels and merges at an end label.
-- While: condition block, loop body, and a back-edge to the condition.
-- For: desugared layout with distinct cond/body/step/end blocks.
-
-Labels are generated with a monotonically increasing counter for uniqueness.
-
----
-
-## Extending the language
-
-To add a new expression/statement/type:
-
-1) Grammar: extend src/grammar.lalrpop.
-2) AST: add the corresponding node in src/ast.
-3) Types: update Type and types_compatible if necessary (src/types.rs).
-4) Codegen: implement in CodeGen::append_expr/append_stmt or dedicated helpers.
-5) Tests/examples: add an example in examples/ and run cargo run on it.
-
-Keep the lvalue/rvalue model:
-- Addresses must be explicitly loaded (rvalue) before being used as values.
-- Do not bypass load/store helpers; they ensure type checks and correct IR.
-
----
-
-## Gotchas and conventions
-
-- Arrays cannot be used as values; index them or pass their address as a parameter.
-- Function parameters cannot have known-length arrays; use FixedArray[T] (no length).
-- The Value.ty for addresses is the pointee type; pointer-ness is tracked by is_addr.
-- When emitting calls, if is_addr is true, add a trailing “*” to the LLVM type in the argument list.
-- Unit is represented as i8 with value 0 to keep control flow uniform.
-
----
-
-## End-to-end example
-
-Source (conceptual):
 - let a: FixedArray[Int] = [10, 20, 30]
 - println(a[1])
 
